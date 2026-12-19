@@ -1,5 +1,5 @@
 // Service worker Dompet Harian: simpan tampilan aplikasi supaya bisa dibuka tanpa internet.
-const CACHE = 'dompet-harian-v4';
+const CACHE = 'dompet-harian-v5';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'vendor/supabase.js'];
 
 self.addEventListener('install', (e) => {

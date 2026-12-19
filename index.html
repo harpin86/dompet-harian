@@ -287,6 +287,10 @@ img{max-width:100%}
         <button class="btn primary block" type="submit">Simpan pengingat</button>
       </form>
       <div id="remList" class="stack"></div>
+      <section class="card stack" id="gcalCard">
+        <h2>Google Kalender</h2>
+        <div class="stack" id="gcal"></div>
+      </section>
       <div class="card stack">
         <h2>Kalender HP</h2>
         <p class="sub">Aplikasi web tidak bisa membaca atau mengubah kalender HP secara langsung. Sebagai gantinya, kirim pengingat ke kalender dengan tombol di bawah. Notifikasi kalender akan berbunyi walau aplikasi ini tertutup. Perubahan di sini tidak ikut berubah di kalender, jadi kirim ulang bila ada yang diganti.</p>
@@ -457,7 +461,7 @@ function setStatus(s){
   el.lastChild.textContent=t;
   $('#storeNote').textContent={local:'Data hanya tersimpan di browser HP ini. Masuk ke akun agar data tersimpan di akun dan ikut ke perangkat lain.',ok:'Data tersimpan di akun Anda dan tersinkron antar perangkat.',err:'Perubahan sudah aman di HP ini dan akan dikirim ke akun saat internet tersambung.'}[s]||'';
 }
-function persist(id){saveLocal();queue(id)}
+function persist(id){saveLocal();queue(id);if(/^rem_/.test(id))gQueue(id)}
 function ensureSettings(){if(!D.settings){D.settings={kind:'set',wa:'',budget:0};persist('settings')}}
 function newId(k){return k+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5)}
 function put(kind,data,id){ensureSettings();id=id||newId(kind);var o={kind:kind};for(var k in data)o[k]=data[k];o.kind=kind;D[id]=o;persist(id);renderAll();sound('ok');return id}
@@ -625,7 +629,7 @@ function remCard(r,cls){
   var rep=r.repeat==='daily'?'<span class="tag">Setiap hari</span>':(r.repeat==='weekly'?'<span class="tag">Setiap minggu</span>':'');
   var isDone=!r.due;
   return '<article class="rem '+cls+(isDone?' isdone':'')+'"><div><p class="rem-time">'+(isDone?'Selesai':dueLabel(r.due).toUpperCase())+'</p><h3>'+esc(r.title)+'</h3><div class="tags"><span class="tag '+esc(r.type)+'">'+esc(remTypeName(r.type))+'</span>'+rep+'</div></div><div class="acts">'+
-    (isDone?'<button class="btn sm" type="button" data-act="remundo" data-id="'+r.id+'">Batalkan selesai</button>':'<button class="btn sm primary" type="button" data-act="remdone" data-id="'+r.id+'">Selesai</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(waLink(msg))+'">WhatsApp</a><button class="btn sm" type="button" data-act="remics" data-id="'+r.id+'">Kalender</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(gcalUrl(r))+'">Google</a>')+
+    (isDone?'<button class="btn sm" type="button" data-act="remundo" data-id="'+r.id+'">Batalkan selesai</button>':'<button class="btn sm primary" type="button" data-act="remdone" data-id="'+r.id+'">Selesai</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(waLink(msg))+'">WhatsApp</a><button class="btn sm" type="button" data-act="remics" data-id="'+r.id+'">Kalender</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(gcalUrl(r))+'">Google</a>'+alarmBtn(r))+
     '<button class="ghost danger" type="button" data-act="remdel" data-id="'+r.id+'">Hapus</button></div></article>';
 }
 function renderRem(g){
@@ -675,7 +679,7 @@ function renderAll(){
   $$('.mlabel').forEach(function(e){e.textContent=MONTHS[ym.m]+' '+ym.y});
   renderNav(g.late.length+g.today.length);renderBanners(g);
   if(!loaded){$('#ringkasBody').innerHTML='<div class="empty">Memuat data Anda...</div>';return}
-  renderRingkas(g);renderTx();renderRem(g);renderNotes();renderWish();renderSettings();renderAcct();renderProfile();renderGate();
+  renderRingkas(g);renderTx();renderRem(g);renderNotes();renderWish();renderSettings();renderAcct();renderProfile();renderGate();renderGcal();
 }
 function showTab(t,keep){
   if(!NAV.some(function(n){return n[0]===t}))t='ringkasan';
@@ -702,6 +706,10 @@ document.addEventListener('click',function(e){
     case 'notedel':if(demoGuard())return;x=remove(id);if(editNote===id)resetNote();toast('Catatan dihapus',{label:'Urungkan',fn:function(){put(x.kind,x,id)}});break;
     case 'remics':{if(demoGuard())return;var rr=D[id];if(!rr)return;rr=Object.assign({id:id},rr);saveIcs('pengingat.ics',icsFile([rr]));break}
     case 'icsall':{if(demoGuard())return;var act=list('rem').filter(function(q){return q.repeat==='daily'||q.repeat==='weekly'||!q.done});if(!act.length){toast('Belum ada pengingat aktif.');return}saveIcs('pengingat-dompet-harian.ics',icsFile(act));break}
+    case 'gconnect':gConnect();break;
+    case 'gsync':gSyncAll(true);break;
+    case 'gdisc':gDisconnect();break;
+    case 'alarmhint':toast('Aplikasi Jam akan terbuka. Tekan simpan di sana. Untuk alarm berulang, atur harinya di aplikasi Jam.');break;
     case 'forgot':{var em=sess&&sess.user&&sess.user.email;sendReset(em).then(function(m){toast(m||'Tautan reset dikirim ke '+em)});break}
     case 'syncnow':syncNow(true);break;
     case 'signout':doSignOut();break;
@@ -905,6 +913,115 @@ document.addEventListener('keydown',function(e){
   if((e.key==='Enter'||e.key===' ')&&t&&t.matches&&t.matches('[role=button][data-act]')){e.preventDefault();t.click()}
 });
 
+/* ---------- google kalender dan alarm ---------- */
+var GCLIENT='';
+var GSCOPE='https://www.googleapis.com/auth/calendar.events',GENK='dompet-gcal',GPENK='dompet-gcal-pending',GTOKK='dompet-gcal-tok';
+var gOn=lsGet(GENK)==='1',gTok=null,gExp=0,gPending={},gBusy=false,gErr='',gOk=0,gTc=null,gisP=null;
+try{gPending=JSON.parse(lsGet(GPENK)||'{}')||{}}catch(e){gPending={}}
+try{var gt=JSON.parse(lsGet(GTOKK)||'null');if(gt&&gt.e>Date.now()){gTok=gt.t;gExp=gt.e}}catch(e){}
+function gValid(){return !!gTok&&Date.now()<gExp-30000}
+function gSave(){lsSet(GPENK,JSON.stringify(gPending))}
+function gClear(){gOn=false;gTok=null;gExp=0;gPending={};gErr='';lsSet(GENK,null);lsSet(GPENK,null);lsSet(GTOKK,null)}
+function gisReady(){return !!(window.google&&google.accounts&&google.accounts.oauth2)}
+function loadGis(){
+  if(gisReady())return Promise.resolve();
+  if(gisP)return gisP;
+  gisP=new Promise(function(res,rej){var sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.async=true;sc.onload=function(){res()};sc.onerror=function(){gisP=null;rej(new Error('gis'))};document.head.appendChild(sc)});
+  return gisP;
+}
+function gConnect(){
+  if(!GCLIENT){toast('Fitur ini belum diaktifkan.');return}
+  if(!gisReady()){loadGis().then(function(){toast('Siap. Ketuk sekali lagi.')}).catch(function(){toast('Tidak bisa memuat Google. Periksa internet Anda.')});return}
+  if(!gTc){
+    gTc=google.accounts.oauth2.initTokenClient({client_id:GCLIENT,scope:GSCOPE,
+      callback:function(r){
+        if(r&&r.access_token){
+          gTok=r.access_token;gExp=Date.now()+(Number(r.expires_in)||3600)*1000;lsSet(GTOKK,JSON.stringify({t:gTok,e:gExp}));
+          var first=!gOn;gOn=true;lsSet(GENK,'1');renderGcal();gSyncAll(first);
+        }else toast('Izin Google tidak diberikan.');
+      },
+      error_callback:function(){toast('Jendela Google ditutup atau diblokir. Coba lagi.')}});
+  }
+  gTc.requestAccessToken({prompt:''});
+}
+function gDisconnect(){
+  try{if(gTok&&gisReady())google.accounts.oauth2.revoke(gTok,function(){})}catch(e){}
+  gClear();renderGcal();toast('Terputus. Acara yang sudah dibuat tetap ada di Google Kalender.');
+}
+function tzName(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Jakarta'}catch(e){return 'Asia/Jakarta'}}
+function isoLocal(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes())+':00'}
+function gEventId(id){var h='';for(var i=0;i<id.length;i++)h+=id.charCodeAt(i).toString(16).padStart(2,'0');return 'dh'+h}
+function gEventBody(r){
+  var s=new Date(r.at),e=new Date(s.getTime()+remDur(r)*60000),tz=tzName();
+  var b={summary:r.title,description:remTypeName(r.type)+' dari Dompet Harian',
+    start:{dateTime:isoLocal(s),timeZone:tz},end:{dateTime:isoLocal(e),timeZone:tz},
+    reminders:{useDefault:false,overrides:r.type==='meeting'?[{method:'popup',minutes:15},{method:'popup',minutes:0}]:[{method:'popup',minutes:0}]},
+    extendedProperties:{private:{dompetId:r.id}}};
+  if(r.repeat==='daily')b.recurrence=['RRULE:FREQ=DAILY'];else if(r.repeat==='weekly')b.recurrence=['RRULE:FREQ=WEEKLY'];
+  return b;
+}
+async function gApi(method,path,body){
+  var r=await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events'+path,{method:method,headers:{'Authorization':'Bearer '+gTok,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  if(r.status===401||r.status===403){gTok=null;gExp=0;lsSet(GTOKK,null);var er=new Error('auth');er.auth=true;throw er}
+  return r;
+}
+async function gDelete(id){
+  var r=await gApi('DELETE','/'+gEventId(id));
+  if(!r.ok&&r.status!==404&&r.status!==410)throw new Error('del '+r.status);
+}
+async function gUpsert(id){
+  var d=D[id];
+  if(!d||d.kind!=='rem')return gDelete(id);
+  var r=Object.assign({id:id},d);
+  if((!r.repeat||r.repeat==='none')&&r.done)return gDelete(id);
+  if(isNaN(new Date(r.at)))return;
+  var body=gEventBody(r),eid=gEventId(id);
+  var res=await gApi('POST','',Object.assign({id:eid},body));
+  if(res.status===409)res=await gApi('PATCH','/'+eid,Object.assign({status:'confirmed'},body));
+  if(!res.ok)throw new Error('upsert '+res.status);
+}
+function gQueue(id){
+  if(!gOn)return;
+  gPending[id]=1;gSave();renderGcal();
+  clearTimeout(gQueue.t);gQueue.t=setTimeout(gFlush,600);
+}
+async function gFlush(){
+  if(!gOn||gBusy)return;
+  if(!gValid()){renderGcal();return}
+  gBusy=true;gErr='';
+  try{
+    var ids=Object.keys(gPending);
+    for(var i=0;i<ids.length;i++){await gUpsert(ids[i]);delete gPending[ids[i]];gSave()}
+    gOk=Date.now();
+  }catch(e){gErr=e&&e.auth?'auth':'net'}
+  gBusy=false;renderGcal();
+  return gErr;
+}
+async function gSyncAll(manual){
+  Object.keys(D).forEach(function(id){if(D[id]&&D[id].kind==='rem')gPending[id]=1});gSave();
+  var er=await gFlush();
+  if(manual&&!er)toast('Pengingat sudah masuk ke Google Kalender');
+}
+function renderGcal(){
+  var el=$('#gcal');if(!el)return;
+  if(!GCLIENT){el.innerHTML='<p class="small muted">Fitur ini belum diaktifkan. Kunci Google untuk aplikasi ini belum dipasang.</p>';return}
+  if(gisReady()===false)loadGis().catch(function(){});
+  var n=Object.keys(gPending).length;
+  if(!gOn){el.innerHTML='<p class="sub">Pengingat otomatis menjadi acara di Google Kalender dengan notifikasi. Acara ikut muncul di kalender HP yang memakai akun Google yang sama.</p><button class="btn primary" type="button" data-act="gconnect">Hubungkan Google Kalender</button>';return}
+  var ok=gValid();
+  var line=ok?(n?n+' perubahan sedang dikirim':(gOk?'Terakhir sinkron '+fmtTime(new Date(gOk)):'Siap')):'Sambungan Google berlaku sekitar satu jam'+(n?'. '+n+' perubahan menunggu':'')+'. Acara yang sudah dibuat tetap ada dan notifikasinya tetap berbunyi.';
+  el.innerHTML='<div class="row"><i class="dot" style="background:'+(ok?'var(--in)':'var(--warn)')+'"></i><p style="font-weight:700">'+(ok?'Tersambung':'Perlu disambungkan ulang')+'</p></div>'+
+    '<p class="small muted">'+esc(line)+'</p>'+(gErr==='net'?'<p class="err">Belum berhasil mengirim ke Google. Coba lagi.</p>':'')+
+    '<div class="acts">'+(ok?'<button class="btn sm primary" type="button" data-act="gsync">Sinkron semua sekarang</button>':'<button class="btn sm primary" type="button" data-act="gconnect">Sambungkan ulang</button>')+'<button class="btn sm" type="button" data-act="gdisc">Putuskan</button></div>';
+}
+var IS_ANDROID=/Android/i.test(navigator.userAgent);
+function alarmBtn(r){
+  if(!IS_ANDROID||!r.due)return '';
+  var ms=r.due-new Date();if(ms<=0||ms>86400000)return '';
+  var u='intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR='+r.due.getHours()+';i.android.intent.extra.alarm.MINUTES='+r.due.getMinutes()+';S.android.intent.extra.alarm.MESSAGE='+encodeURIComponent(r.title)+';end';
+  return '<a class="btn sm" data-act="alarmhint" href="'+esc(u)+'">Alarm</a>';
+}
+
 /* ---------- start ---------- */
 $('#tDate').value=dkey(new Date());$('#rAt').value=defaultAt();
 renderCats();renderRemTypes();paintSound();
@@ -975,7 +1092,7 @@ async function doSignOut(){
   var msg=n?'Ada '+n+' perubahan yang belum terkirim ke akun dan akan hilang dari HP ini bila Anda keluar. Tetap keluar?':'Keluar dari akun? Data di HP ini akan dihapus. Data Anda tetap aman di akun dan muncul lagi setelah masuk.';
   if(!window.confirm(msg))return;
   try{await sb.auth.signOut({scope:'local'})}catch(e){}
-  sess=null;D={};pending={};saveLocal();savePending();lsSet(OWNK,null);demoCache=null;
+  sess=null;D={};pending={};saveLocal();savePending();lsSet(OWNK,null);demoCache=null;gClear();
   setStatus('local');renderAll();
 }
 function authMsg(e){
@@ -1061,6 +1178,7 @@ setInterval(function(){if(sess&&!document.hidden)syncNow(false)},120000);
   if(/otp_expired|access_denied|error_code=/.test(location.hash)){toast('Tautan reset sudah kedaluwarsa. Minta tautan baru.');try{history.replaceState(null,'',location.pathname+location.search+'#ringkasan')}catch(e){}}
   if(s){await onSignedIn(s)}
   else{setStatus('local');renderAll()}
+  if(gOn&&gValid()&&Object.keys(gPending).length)gFlush();
 })();
 })();
 </script>
