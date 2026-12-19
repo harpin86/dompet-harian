@@ -208,6 +208,12 @@ details.card .stack{margin-top:14px}
 .snd{background:var(--surface);border:1px solid var(--line);border-radius:10px;width:40px;height:40px;display:grid;place-items:center;color:var(--ink);padding:0;flex:none}
 .snd svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .snd[aria-pressed="false"]{color:var(--muted);background:var(--surface2)}
+input[type=email],input[type=password]{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:11px 12px;color:var(--ink);font-weight:500}
+.gate{position:fixed;inset:0;z-index:50;background:var(--bg);overflow:auto;display:flex;align-items:flex-start;justify-content:center;
+  padding:calc(24px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.gate-in{width:100%;max-width:400px;margin-top:6vh;display:flex;flex-direction:column;gap:14px}
+.gate-in img{border-radius:14px;width:56px;height:56px}
+.gate-in h2{font-family:var(--f-display);font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:40;max-width:min(92vw,460px);
   background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;display:flex;gap:12px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25)}
 .toast button{background:none;border:0;color:var(--accent);font-weight:800;padding:0;filter:brightness(1.35)}
@@ -233,6 +239,7 @@ img{max-width:100%}
     <section class="view" id="v-ringkasan" hidden>
       <div class="monthbar"><button data-act="mprev" aria-label="Bulan sebelumnya">&#8249;</button><h2 class="mlabel"></h2><button data-act="mnext" aria-label="Bulan berikutnya">&#8250;</button></div>
       <div id="ringkasBody" class="stack"></div>
+      <section class="card stack" id="acctCard"><h2>Akun dan cadangan</h2><div class="stack" id="acct"></div></section>
       <details class="card" id="settings">
         <summary>Pengaturan</summary>
         <div class="stack">
@@ -331,8 +338,25 @@ img{max-width:100%}
 </div>
 
 <nav class="nav" aria-label="Menu utama"><div class="nav-in" id="nav"></div></nav>
+<div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateT" hidden>
+  <div class="gate-in">
+    <img src="icons/icon-192.png" alt="" width="56" height="56">
+    <h2 id="gateT">Masuk ke Dompet Harian</h2>
+    <p class="muted">Dengan akun, catatan Anda tersimpan aman dan ikut ke semua perangkat.</p>
+    <form class="stack" id="authForm" novalidate>
+      <label class="f">Email<input type="email" id="aEmail" autocomplete="email" inputmode="email" autocapitalize="off" placeholder="nama@email.com"></label>
+      <label class="f">Kata sandi<input type="password" id="aPass" autocomplete="current-password" placeholder="Minimal 6 karakter"></label>
+      <p class="err" id="authErr" role="alert"></p>
+      <button class="btn primary block" type="submit" id="aIn">Masuk</button>
+      <button class="btn block" type="button" id="aUp">Daftar akun baru</button>
+    </form>
+    <button class="ghost" type="button" id="aSkip" style="align-self:center">Lanjut tanpa akun</button>
+  </div>
+</div>
+<input type="file" id="restoreFile" accept="application/json,.json" hidden>
 <div id="toastHost"></div>
 
+<script src="vendor/supabase.js"></script>
 <script>
 (function(){
 'use strict';
@@ -372,18 +396,11 @@ function loadLocal(){try{return JSON.parse(localStorage.getItem(LSK)||'{}')||{}}
 function saveLocal(){try{localStorage.setItem(LSK,JSON.stringify(D))}catch(e){}}
 function setStatus(s){
   var el=$('#status');el.dataset.s=s;
-  var t={wait:'Memuat',ok:'Tersimpan',local:'Di HP ini',err:'Gagal simpan',slow:'Menyambung'}[s]||'';
+  var t={wait:'Memuat',ok:'Tersimpan',local:'Di HP ini',err:'Belum sinkron',slow:'Menyambung'}[s]||'';
   el.lastChild.textContent=t;
-  $('#storeNote').textContent=(s==='local')?'Penyimpanan akun tidak tersedia di tampilan ini, jadi data hanya tersimpan di browser perangkat ini dan tidak ikut pindah ke perangkat lain.':(s==='ok'?'Data tersimpan di akun Anda dan bisa dibuka dari perangkat lain.':'');
+  $('#storeNote').textContent={local:'Data hanya tersimpan di browser HP ini. Masuk ke akun agar data tersimpan di akun dan ikut ke perangkat lain.',ok:'Data tersimpan di akun Anda dan tersinkron antar perangkat.',err:'Perubahan sudah aman di HP ini dan akan dikirim ke akun saat internet tersambung.'}[s]||'';
 }
-function persist(id){
-  saveLocal();
-  if(!col)return;
-  chain=chain.then(function(){
-    var p=D[id]?col.doc(id).set(D[id]):col.doc(id).delete();
-    return p.then(function(){setStatus('ok')});
-  }).catch(function(){setStatus('err');toast('Belum bisa menyimpan ke akun. Data tetap ada di perangkat ini.')});
-}
+function persist(id){saveLocal();queue(id)}
 function ensureSettings(){if(!D.settings){D.settings={kind:'set',wa:'',budget:0};persist('settings')}}
 function newId(k){return k+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5)}
 function put(kind,data,id){ensureSettings();id=id||newId(kind);var o={kind:kind};for(var k in data)o[k]=data[k];o.kind=kind;D[id]=o;persist(id);renderAll();sound('ok');return id}
@@ -600,7 +617,7 @@ function renderAll(){
   $$('.mlabel').forEach(function(e){e.textContent=MONTHS[ym.m]+' '+ym.y});
   renderNav(g.late.length+g.today.length);renderBanners(g);
   if(!loaded){$('#ringkasBody').innerHTML='<div class="empty">Memuat data Anda...</div>';return}
-  renderRingkas(g);renderTx();renderRem(g);renderNotes();renderWish();renderSettings();
+  renderRingkas(g);renderTx();renderRem(g);renderNotes();renderWish();renderSettings();renderAcct();renderGate();
 }
 function showTab(t){
   if(!NAV.some(function(n){return n[0]===t}))t='ringkasan';
@@ -627,6 +644,11 @@ document.addEventListener('click',function(e){
     case 'notedel':if(demoGuard())return;x=remove(id);if(editNote===id)resetNote();toast('Catatan dihapus',{label:'Urungkan',fn:function(){put(x.kind,x,id)}});break;
     case 'remics':{if(demoGuard())return;var rr=D[id];if(!rr)return;rr=Object.assign({id:id},rr);saveIcs('pengingat.ics',icsFile([rr]));break}
     case 'icsall':{if(demoGuard())return;var act=list('rem').filter(function(q){return q.repeat==='daily'||q.repeat==='weekly'||!q.done});if(!act.length){toast('Belum ada pengingat aktif.');return}saveIcs('pengingat-dompet-harian.ics',icsFile(act));break}
+    case 'syncnow':syncNow(true);break;
+    case 'signout':doSignOut();break;
+    case 'login':skipLogin=false;lsSet(SKIPK,null);renderGate();setTimeout(function(){$('#aEmail').focus()},50);break;
+    case 'backup':doBackup();break;
+    case 'restore':$('#restoreFile').click();break;
     case 'wishtoggle':if(demoGuard())return;patch(id,{done:!D[id].done});break;
     case 'wishdel':if(demoGuard())return;x=remove(id);toast('Dihapus dari wishlist',{label:'Urungkan',fn:function(){put(x.kind,x,id)}});break;
   }
@@ -758,25 +780,151 @@ if(Object.keys(D).length)loaded=true;
 showTab(location.hash.slice(1)||'ringkasan');renderAll();
 setInterval(function(){if(loaded)renderAll()},60000);
 
-var slowT=setTimeout(function(){if(!loaded){loaded=true;setStatus('slow');renderAll()}},5000);
-(async function(){
+/* ---------- akun dan sinkron ---------- */
+var SB_URL='https://wxfsxixokkyewatnbyug.supabase.co',SB_KEY='sb_publishable_k4DCK3pixgqL2YukJZ42TA_PA2Z5aV7';
+var PENK='dompet-pending',OWNK='dompet-owner',SKIPK='dompet-skip';
+var sb=null,sess=null,pending={},lastSync=0,booted=false,skipLogin=false,lock=Promise.resolve(),failShown=false;
+function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function lsSet(k,v){try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}}
+function savePending(){lsSet(PENK,JSON.stringify(pending))}
+function exclusive(fn){var p=lock.then(fn);lock=p.catch(function(){});return p}
+
+function queue(id){
+  if(!sess)return;
+  pending[id]=D[id]?'set':'del';savePending();
+  clearTimeout(queue.t);queue.t=setTimeout(function(){exclusive(doFlush).then(function(){setStatus('ok');lastSync=Date.now();failShown=false;renderAcct()}).catch(syncFail)},400);
+}
+function syncFail(){
+  setStatus('err');renderAcct();
+  if(!failShown){failShown=true;toast('Belum tersambung. Perubahan aman di HP dan dikirim nanti.')}
+}
+async function doFlush(){
+  var ids=Object.keys(pending);
+  for(var i=0;i<ids.length;i++){
+    var id=ids[i],op=pending[id],snap=JSON.stringify(D[id]||null),r;
+    if(op==='set'&&D[id])r=await sb.from('items').upsert({user_id:sess.user.id,id:id,data:D[id],updated_at:new Date().toISOString()},{onConflict:'user_id,id'});
+    else r=await sb.from('items').delete().eq('id',id);
+    if(r.error)throw r.error;
+    if(pending[id]===op&&JSON.stringify(D[id]||null)===snap){delete pending[id];savePending()}
+  }
+}
+async function doPull(){
+  var rows=[],from=0,size=1000;
+  for(;;){
+    var r=await sb.from('items').select('id,data').order('id').range(from,from+size-1);
+    if(r.error)throw r.error;
+    rows=rows.concat(r.data||[]);
+    if(!r.data||r.data.length<size||from>20000)break;
+    from+=size;
+  }
+  var nd={};rows.forEach(function(x){nd[x.id]=x.data});
+  Object.keys(pending).forEach(function(id){if(pending[id]==='set'&&D[id])nd[id]=D[id];else delete nd[id]});
+  D=nd;saveLocal();
+}
+function syncNow(manual){
+  if(!sb||!sess)return Promise.resolve();
+  if(manual)setStatus('slow');
+  return exclusive(async function(){await doFlush();await doPull()}).then(function(){
+    lastSync=Date.now();failShown=false;setStatus('ok');renderAll();if(manual)toast('Sudah sinkron');
+  }).catch(function(){syncFail()});
+}
+async function onSignedIn(session){
+  sess=session;var uid=session.user.id,owner=lsGet(OWNK);
+  if(!owner){Object.keys(D).forEach(function(id){pending[id]='set'})}
+  else if(owner!==uid){D={};pending={};saveLocal()}
+  lsSet(OWNK,uid);savePending();skipLogin=false;lsSet(SKIPK,null);
+  setStatus('slow');renderAll();
+  await syncNow(false);
+}
+async function doSignOut(){
+  var n=Object.keys(pending).length;
+  var msg=n?'Ada '+n+' perubahan yang belum terkirim ke akun dan akan hilang dari HP ini bila Anda keluar. Tetap keluar?':'Keluar dari akun? Data di HP ini akan dihapus. Data Anda tetap aman di akun dan muncul lagi setelah masuk.';
+  if(!window.confirm(msg))return;
+  try{await sb.auth.signOut({scope:'local'})}catch(e){}
+  sess=null;D={};pending={};saveLocal();savePending();lsSet(OWNK,null);demoCache=null;
+  setStatus('local');renderAll();
+}
+function authMsg(e){
+  var m=String((e&&e.message)||'');
+  if(/invalid login/i.test(m))return 'Email atau kata sandi salah.';
+  if(/already registered/i.test(m))return 'Email ini sudah terdaftar. Tekan Masuk.';
+  if(/at least|weak/i.test(m))return 'Kata sandi terlalu pendek atau lemah. Pakai minimal 6 karakter.';
+  if(/not confirmed/i.test(m))return 'Email belum dikonfirmasi. Cek kotak masuk Anda.';
+  if(/rate limit|too many/i.test(m))return 'Terlalu sering mencoba. Tunggu beberapa menit.';
+  if(/signups? (not allowed|disabled)/i.test(m))return 'Pendaftaran sedang ditutup.';
+  return 'Gagal masuk. Coba lagi.';
+}
+function setBusy(b){['aIn','aUp','aSkip'].forEach(function(i){$('#'+i).disabled=b})}
+async function authDo(mode){
+  var email=$('#aEmail').value.trim(),pw=$('#aPass').value,err=$('#authErr');
+  if(!/^\S+@\S+\.\S+$/.test(email)){err.textContent='Tulis alamat email yang benar.';$('#aEmail').focus();return}
+  if(pw.length<6){err.textContent='Kata sandi minimal 6 karakter.';$('#aPass').focus();return}
+  err.textContent='';setBusy(true);
   try{
-    var c=window.claude;
-    if(c&&c.use){
-      var res=await Promise.all([c.use('db'),c.use('user')]),db=res[0],user=res[1];
-      var uid=user?await user.id():null;
-      if(db&&uid){
-        col=db.collection('data/users/'+uid);
-        col.onSnapshot(function(snap){
-          if(snap.metadata.fromCache&&snap.empty)return;
-          var nd={};snap.docs.forEach(function(s){nd[s.id]=s.data()});
-          D=nd;saveLocal();loaded=true;clearTimeout(slowT);setStatus('ok');renderAll();
-        },function(){loaded=true;col=null;setStatus('local');renderAll()});
-        return;
-      }
-    }
-  }catch(err){}
-  clearTimeout(slowT);col=null;loaded=true;setStatus('local');renderAll();
+    var r=mode==='up'?await sb.auth.signUp({email:email,password:pw}):await sb.auth.signInWithPassword({email:email,password:pw});
+    if(r.error){err.textContent=authMsg(r.error);return}
+    if(r.data&&r.data.session){$('#aPass').value='';await onSignedIn(r.data.session);toast('Berhasil masuk')}
+    else err.textContent='Akun dibuat. Cek email Anda untuk konfirmasi, lalu tekan Masuk.';
+  }catch(e){err.textContent='Tidak bisa terhubung. Periksa internet Anda.'}
+  finally{setBusy(false)}
+}
+function renderGate(){
+  var need=booted&&!!sb&&!sess&&!skipLogin;
+  $('#gate').hidden=!need;document.body.style.overflow=need?'hidden':'';
+}
+function renderAcct(){
+  var el=$('#acct');if(!el)return;
+  var tools='<div class="acts"><button class="btn sm" type="button" data-act="backup">Unduh cadangan</button><button class="btn sm" type="button" data-act="restore">Pulihkan dari cadangan</button></div>';
+  if(!sb){el.innerHTML='<p class="small muted">Fitur akun belum bisa dimuat. Data tersimpan di HP ini.</p>'+tools;return}
+  if(!sess){el.innerHTML='<p class="small muted">Belum masuk. Data hanya tersimpan di HP ini.</p><button class="btn primary" type="button" data-act="login">Masuk atau daftar</button>'+tools;return}
+  var n=Object.keys(pending).length;
+  var line=n?n+' perubahan menunggu dikirim':(lastSync?'Terakhir sinkron '+fmtTime(new Date(lastSync)):'Belum sinkron');
+  el.innerHTML='<div><p class="small muted">Masuk sebagai</p><p style="font-weight:700;overflow-wrap:anywhere">'+esc(sess.user.email||'')+'</p><p class="small muted num">'+esc(line)+'</p></div>'+
+    '<div class="acts"><button class="btn sm primary" type="button" data-act="syncnow">Sinkron sekarang</button><button class="btn sm" type="button" data-act="signout">Keluar</button></div>'+tools;
+}
+function doBackup(){
+  var out={app:'dompet-harian',version:1,exported:new Date().toISOString(),items:D};
+  var blob=new Blob([JSON.stringify(out)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='cadangan-dompet-harian-'+dkey(new Date())+'.json';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(url)},4000);toast('Berkas cadangan dibuat');
+}
+$('#restoreFile').addEventListener('change',function(e){
+  var f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+  if(f.size>20*1024*1024){toast('Berkas terlalu besar');return}
+  var rd=new FileReader();
+  rd.onload=function(){
+    try{
+      var j=JSON.parse(rd.result);
+      if(!j||j.app!=='dompet-harian'||!j.items||typeof j.items!=='object')throw 0;
+      var ok={tx:1,rem:1,note:1,wish:1,set:1},n=0;
+      Object.keys(j.items).forEach(function(id){
+        var it=j.items[id];
+        if(!it||typeof it!=='object'||!ok[it.kind]||!/^[A-Za-z0-9_-]{1,64}$/.test(id))return;
+        D[id]=it;persist(id);n++;
+      });
+      renderAll();toast(n+' data dipulihkan');
+    }catch(x){toast('Berkas ini bukan cadangan Dompet Harian')}
+  };
+  rd.readAsText(f);
+});
+$('#authForm').addEventListener('submit',function(e){e.preventDefault();authDo('in')});
+$('#aUp').addEventListener('click',function(){authDo('up')});
+$('#aSkip').addEventListener('click',function(){skipLogin=true;lsSet(SKIPK,'1');renderGate()});
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&sess)syncNow(false)});
+window.addEventListener('online',function(){if(sess)syncNow(false)});
+setInterval(function(){if(sess&&!document.hidden)syncNow(false)},120000);
+
+(async function(){
+  try{pending=JSON.parse(lsGet(PENK)||'{}')||{}}catch(e){pending={}}
+  skipLogin=lsGet(SKIPK)==='1';
+  if(window.supabase&&window.supabase.createClient){
+    try{sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}})}catch(e){sb=null}
+  }
+  var s=null;
+  if(sb){try{var r=await sb.auth.getSession();s=r&&r.data&&r.data.session}catch(e){}}
+  loaded=true;booted=true;
+  if(s){await onSignedIn(s)}
+  else{setStatus('local');renderAll()}
 })();
 })();
 </script>
