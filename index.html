@@ -204,6 +204,10 @@ details.card summary::after{content:"+";font-size:20px;color:var(--muted)}
 details.card[open] summary::after{content:"\2212"}
 details.card .stack{margin-top:14px}
 
+.top-r{display:flex;align-items:center;gap:10px;min-width:0}
+.snd{background:var(--surface);border:1px solid var(--line);border-radius:10px;width:40px;height:40px;display:grid;place-items:center;color:var(--ink);padding:0;flex:none}
+.snd svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.snd[aria-pressed="false"]{color:var(--muted);background:var(--surface2)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:40;max-width:min(92vw,460px);
   background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;display:flex;gap:12px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25)}
 .toast button{background:none;border:0;color:var(--accent);font-weight:800;padding:0;filter:brightness(1.35)}
@@ -218,7 +222,7 @@ img{max-width:100%}
   <header class="top">
     <div class="top-in">
       <div><h1>Dompet Harian</h1><p id="today"></p></div>
-      <span class="status" id="status" data-s="wait"><i></i><span>Memuat</span></span>
+      <div class="top-r"><span class="status" id="status" data-s="wait"><i></i><span>Memuat</span></span><button type="button" class="snd" id="sndBtn" aria-pressed="true" aria-label="Suara tombol aktif"></button></div>
     </div>
   </header>
 
@@ -239,6 +243,8 @@ img{max-width:100%}
           <label class="f">Anggaran pengeluaran per bulan (Rp)
             <input type="text" id="sBudget" inputmode="numeric" placeholder="4.000.000" autocomplete="off">
           </label>
+          <label class="row" style="font-weight:600;font-size:14px"><input type="checkbox" id="sSound"><span class="grow">Suara saat tombol ditekan</span></label>
+          <p class="small muted">Matikan untuk mode senyap. Pengaturan ini berlaku di perangkat ini. Di iPhone, suara bisa ikut mati bila sakelar senyap di sisi HP aktif.</p>
           <p class="small muted" id="storeNote"></p>
         </div>
       </details>
@@ -283,6 +289,11 @@ img{max-width:100%}
         <button class="btn primary block" type="submit">Simpan pengingat</button>
       </form>
       <div id="remList" class="stack"></div>
+      <div class="card stack">
+        <h2>Kalender HP</h2>
+        <p class="sub">Aplikasi web tidak bisa membaca atau mengubah kalender HP secara langsung. Sebagai gantinya, kirim pengingat ke kalender dengan tombol di bawah. Notifikasi kalender akan berbunyi walau aplikasi ini tertutup. Perubahan di sini tidak ikut berubah di kalender, jadi kirim ulang bila ada yang diganti.</p>
+        <button class="btn block" type="button" data-act="icsall">Tambah semua pengingat aktif ke kalender</button>
+      </div>
     </section>
 
     <!-- CATATAN -->
@@ -361,7 +372,7 @@ function loadLocal(){try{return JSON.parse(localStorage.getItem(LSK)||'{}')||{}}
 function saveLocal(){try{localStorage.setItem(LSK,JSON.stringify(D))}catch(e){}}
 function setStatus(s){
   var el=$('#status');el.dataset.s=s;
-  var t={wait:'Memuat',ok:'Tersimpan di akun',local:'Hanya di perangkat ini',err:'Gagal menyimpan',slow:'Menyambungkan'}[s]||'';
+  var t={wait:'Memuat',ok:'Tersimpan',local:'Di HP ini',err:'Gagal simpan',slow:'Menyambung'}[s]||'';
   el.lastChild.textContent=t;
   $('#storeNote').textContent=(s==='local')?'Penyimpanan akun tidak tersedia di tampilan ini, jadi data hanya tersimpan di browser perangkat ini dan tidak ikut pindah ke perangkat lain.':(s==='ok'?'Data tersimpan di akun Anda dan bisa dibuka dari perangkat lain.':'');
 }
@@ -375,7 +386,7 @@ function persist(id){
 }
 function ensureSettings(){if(!D.settings){D.settings={kind:'set',wa:'',budget:0};persist('settings')}}
 function newId(k){return k+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5)}
-function put(kind,data,id){ensureSettings();id=id||newId(kind);var o={kind:kind};for(var k in data)o[k]=data[k];o.kind=kind;D[id]=o;persist(id);renderAll();return id}
+function put(kind,data,id){ensureSettings();id=id||newId(kind);var o={kind:kind};for(var k in data)o[k]=data[k];o.kind=kind;D[id]=o;persist(id);renderAll();sound('ok');return id}
 function patch(id,p){var o={};for(var k in D[id])o[k]=D[id][k];for(var j in p)o[j]=p[j];D[id]=o;persist(id);renderAll()}
 function remove(id){var old=D[id];delete D[id];persist(id);renderAll();return old}
 
@@ -539,7 +550,7 @@ function remCard(r,cls){
   var rep=r.repeat==='daily'?'<span class="tag">Setiap hari</span>':(r.repeat==='weekly'?'<span class="tag">Setiap minggu</span>':'');
   var isDone=!r.due;
   return '<article class="rem '+cls+(isDone?' isdone':'')+'"><div><p class="rem-time">'+(isDone?'Selesai':dueLabel(r.due).toUpperCase())+'</p><h3>'+esc(r.title)+'</h3><div class="tags"><span class="tag '+esc(r.type)+'">'+esc(remTypeName(r.type))+'</span>'+rep+'</div></div><div class="acts">'+
-    (isDone?'<button class="btn sm" type="button" data-act="remundo" data-id="'+r.id+'">Batalkan selesai</button>':'<button class="btn sm primary" type="button" data-act="remdone" data-id="'+r.id+'">Selesai</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(waLink(msg))+'">WhatsApp</a>')+
+    (isDone?'<button class="btn sm" type="button" data-act="remundo" data-id="'+r.id+'">Batalkan selesai</button>':'<button class="btn sm primary" type="button" data-act="remdone" data-id="'+r.id+'">Selesai</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(waLink(msg))+'">WhatsApp</a><button class="btn sm" type="button" data-act="remics" data-id="'+r.id+'">Kalender</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(gcalUrl(r))+'">Google</a>')+
     '<button class="ghost danger" type="button" data-act="remdel" data-id="'+r.id+'">Hapus</button></div></article>';
 }
 function renderRem(g){
@@ -614,6 +625,8 @@ document.addEventListener('click',function(e){
     case 'noteedit':{var n=DATA()[id];if(!n)return;if(demoGuard())return;editNote=id;$('#nTitle').value=n.title||'';$('#nBody').value=n.body||'';$('#nPin').checked=!!n.pin;$('#noteFormTitle').textContent='Ubah catatan';$('#noteSave').textContent='Simpan perubahan';$('#noteCancel').hidden=false;$('#nBody').focus();window.scrollTo(0,0);break}
     case 'notepin':if(demoGuard())return;patch(id,{pin:!D[id].pin});break;
     case 'notedel':if(demoGuard())return;x=remove(id);if(editNote===id)resetNote();toast('Catatan dihapus',{label:'Urungkan',fn:function(){put(x.kind,x,id)}});break;
+    case 'remics':{if(demoGuard())return;var rr=D[id];if(!rr)return;rr=Object.assign({id:id},rr);saveIcs('pengingat.ics',icsFile([rr]));break}
+    case 'icsall':{if(demoGuard())return;var act=list('rem').filter(function(q){return q.repeat==='daily'||q.repeat==='weekly'||!q.done});if(!act.length){toast('Belum ada pengingat aktif.');return}saveIcs('pengingat-dompet-harian.ics',icsFile(act));break}
     case 'wishtoggle':if(demoGuard())return;patch(id,{done:!D[id].done});break;
     case 'wishdel':if(demoGuard())return;x=remove(id);toast('Dihapus dari wishlist',{label:'Urungkan',fn:function(){put(x.kind,x,id)}});break;
   }
@@ -668,9 +681,78 @@ $('#wishForm').addEventListener('submit',function(e){
   $('#wText').value='';$('#wCost').value='';toast('Masuk wishlist');
 });
 
+/* ---------- suara ---------- */
+var SNDK='dompet-sound',soundOn=true,actx=null;
+try{soundOn=localStorage.getItem(SNDK)!=='off'}catch(e){}
+var ICON_ON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>';
+var ICON_OFF='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
+function audio(){
+  if(!actx){var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;try{actx=new AC()}catch(e){return null}}
+  if(actx.state==='suspended'){try{actx.resume()}catch(e){}}
+  return actx;
+}
+function beep(f,t,dur,vol){
+  var c=audio();if(!c)return;var o=c.createOscillator(),g=c.createGain(),s=c.currentTime+t;
+  o.type='sine';o.frequency.setValueAtTime(f,s);
+  g.gain.setValueAtTime(0.0001,s);g.gain.exponentialRampToValueAtTime(vol,s+0.008);g.gain.exponentialRampToValueAtTime(0.0001,s+dur);
+  o.connect(g);g.connect(c.destination);o.start(s);o.stop(s+dur+0.03);
+}
+function sound(kind){
+  if(!soundOn)return;
+  if(kind==='ok'){beep(660,0,.09,.12);beep(880,.08,.14,.12)}
+  else if(kind==='del'){beep(300,0,.12,.1)}
+  else beep(740,0,.05,.09);
+}
+function paintSound(){
+  var b=$('#sndBtn');b.setAttribute('aria-pressed',soundOn?'true':'false');
+  b.setAttribute('aria-label',soundOn?'Suara tombol aktif. Ketuk untuk senyap':'Mode senyap aktif. Ketuk untuk menyalakan suara');
+  b.innerHTML=soundOn?ICON_ON:ICON_OFF;$('#sSound').checked=soundOn;
+}
+function setSound(on){soundOn=on;try{localStorage.setItem(SNDK,on?'on':'off')}catch(e){}paintSound();if(on)sound('tap')}
+document.addEventListener('click',function(e){
+  var t=e.target.closest('button,summary,a.btn,input[type=radio],input[type=checkbox]');
+  if(!t||t.id==='sndBtn'||t.id==='sSound'||t.type==='submit')return;
+  sound(/del$/.test((t.dataset&&t.dataset.act)||'')?'del':'tap');
+},true);
+$('#sndBtn').addEventListener('click',function(){setSound(!soundOn)});
+$('#sSound').addEventListener('change',function(e){setSound(e.target.checked)});
+
+/* ---------- kalender ---------- */
+function icsEsc(s){return String(s).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n')}
+function icsFold(l){var o=[];while(l.length>72){o.push(l.slice(0,72));l=' '+l.slice(72)}o.push(l);return o.join('\r\n')}
+function icsStamp(d){return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'T'+pad(d.getHours())+pad(d.getMinutes())+'00'}
+function utcStamp(d){return d.toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'')}
+function remDur(r){return r.type==='meeting'?60:(r.type==='obat'?5:15)}
+function icsEvent(r){
+  var s=new Date(r.at);if(isNaN(s))return '';
+  var e=new Date(s.getTime()+remDur(r)*60000);
+  var L=['BEGIN:VEVENT','UID:'+r.id+'@dompet-harian','DTSTAMP:'+utcStamp(new Date()),'DTSTART:'+icsStamp(s),'DTEND:'+icsStamp(e),'SUMMARY:'+icsEsc(r.title),'DESCRIPTION:'+icsEsc(remTypeName(r.type)+' dari Dompet Harian')];
+  if(r.repeat==='daily')L.push('RRULE:FREQ=DAILY');else if(r.repeat==='weekly')L.push('RRULE:FREQ=WEEKLY');
+  L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(r.title),'TRIGGER:'+(r.type==='meeting'?'-PT15M':'PT0S'),'END:VALARM','END:VEVENT');
+  return L.map(icsFold).join('\r\n');
+}
+function icsFile(rs){
+  var ev=rs.map(icsEvent).filter(Boolean);
+  return 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Dompet Harian//ID\r\nCALSCALE:GREGORIAN\r\n'+ev.join('\r\n')+'\r\nEND:VCALENDAR\r\n';
+}
+function saveIcs(name,text){
+  var blob=new Blob([text],{type:'text/calendar;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(url)},4000);
+  toast('Berkas kalender dibuat. Buka berkasnya untuk menambahkan ke kalender.');
+}
+function gcalUrl(r){
+  var s=new Date(r.at);if(isNaN(s))return '#';
+  var e=new Date(s.getTime()+remDur(r)*60000);
+  var u='https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(r.title)+'&dates='+icsStamp(s)+'/'+icsStamp(e)+'&details='+encodeURIComponent(remTypeName(r.type)+' dari Dompet Harian');
+  try{u+='&ctz='+encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}catch(x){}
+  if(r.repeat==='daily')u+='&recur='+encodeURIComponent('RRULE:FREQ=DAILY');else if(r.repeat==='weekly')u+='&recur='+encodeURIComponent('RRULE:FREQ=WEEKLY');
+  return u;
+}
+
 /* ---------- start ---------- */
 $('#tDate').value=dkey(new Date());$('#rAt').value=defaultAt();
-renderCats();renderRemTypes();
+renderCats();renderRemTypes();paintSound();
 D=loadLocal();
 if(Object.keys(D).length)loaded=true;
 showTab(location.hash.slice(1)||'ringkasan');renderAll();
