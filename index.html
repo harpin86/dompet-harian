@@ -629,7 +629,7 @@ function remCard(r,cls){
   var rep=r.repeat==='daily'?'<span class="tag">Setiap hari</span>':(r.repeat==='weekly'?'<span class="tag">Setiap minggu</span>':'');
   var isDone=!r.due;
   return '<article class="rem '+cls+(isDone?' isdone':'')+'"><div><p class="rem-time">'+(isDone?'Selesai':dueLabel(r.due).toUpperCase())+'</p><h3>'+esc(r.title)+'</h3><div class="tags"><span class="tag '+esc(r.type)+'">'+esc(remTypeName(r.type))+'</span>'+rep+'</div></div><div class="acts">'+
-    (isDone?'<button class="btn sm" type="button" data-act="remundo" data-id="'+r.id+'">Batalkan selesai</button>':'<button class="btn sm primary" type="button" data-act="remdone" data-id="'+r.id+'">Selesai</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(waLink(msg))+'">WhatsApp</a><button class="btn sm" type="button" data-act="remics" data-id="'+r.id+'">Kalender</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(gcalUrl(r))+'">Google</a>'+alarmBtn(r))+
+    (isDone?'<button class="btn sm" type="button" data-act="remundo" data-id="'+r.id+'">Batalkan selesai</button>':'<button class="btn sm primary" type="button" data-act="remdone" data-id="'+r.id+'">Selesai</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(waLink(msg))+'">WhatsApp</a><button class="btn sm" type="button" data-act="remics" data-id="'+r.id+'">Kalender</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(gcalUrl(r))+'">Google</a>')+
     '<button class="ghost danger" type="button" data-act="remdel" data-id="'+r.id+'">Hapus</button></div></article>';
 }
 function renderRem(g){
@@ -709,7 +709,6 @@ document.addEventListener('click',function(e){
     case 'gconnect':gConnect();break;
     case 'gsync':gSyncAll(true);break;
     case 'gdisc':gDisconnect();break;
-    case 'alarmhint':toast('Aplikasi Jam akan terbuka. Tekan simpan di sana. Untuk alarm berulang, atur harinya di aplikasi Jam.');break;
     case 'forgot':{var em=sess&&sess.user&&sess.user.email;sendReset(em).then(function(m){toast(m||'Tautan reset dikirim ke '+em)});break}
     case 'syncnow':syncNow(true);break;
     case 'signout':doSignOut();break;
@@ -913,7 +912,7 @@ document.addEventListener('keydown',function(e){
   if((e.key==='Enter'||e.key===' ')&&t&&t.matches&&t.matches('[role=button][data-act]')){e.preventDefault();t.click()}
 });
 
-/* ---------- google kalender dan alarm ---------- */
+/* ---------- google kalender ---------- */
 var GCLIENT='';
 var GSCOPE='https://www.googleapis.com/auth/calendar.events',GENK='dompet-gcal',GPENK='dompet-gcal-pending',GTOKK='dompet-gcal-tok';
 var gOn=lsGet(GENK)==='1',gTok=null,gExp=0,gPending={},gBusy=false,gErr='',gOk=0,gTc=null,gisP=null;
@@ -1013,13 +1012,6 @@ function renderGcal(){
   el.innerHTML='<div class="row"><i class="dot" style="background:'+(ok?'var(--in)':'var(--warn)')+'"></i><p style="font-weight:700">'+(ok?'Tersambung':'Perlu disambungkan ulang')+'</p></div>'+
     '<p class="small muted">'+esc(line)+'</p>'+(gErr==='net'?'<p class="err">Belum berhasil mengirim ke Google. Coba lagi.</p>':'')+
     '<div class="acts">'+(ok?'<button class="btn sm primary" type="button" data-act="gsync">Sinkron semua sekarang</button>':'<button class="btn sm primary" type="button" data-act="gconnect">Sambungkan ulang</button>')+'<button class="btn sm" type="button" data-act="gdisc">Putuskan</button></div>';
-}
-var IS_ANDROID=/Android/i.test(navigator.userAgent);
-function alarmBtn(r){
-  if(!IS_ANDROID||!r.due)return '';
-  var ms=r.due-new Date();if(ms<=0||ms>86400000)return '';
-  var u='intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR='+r.due.getHours()+';i.android.intent.extra.alarm.MINUTES='+r.due.getMinutes()+';S.android.intent.extra.alarm.MESSAGE='+encodeURIComponent(r.title)+';end';
-  return '<a class="btn sm" data-act="alarmhint" href="'+esc(u)+'">Alarm</a>';
 }
 
 /* ---------- start ---------- */
