@@ -256,7 +256,7 @@ img{max-width:100%}
     <!-- DOMPET -->
     <section class="view" id="v-dompet" hidden>
       <form class="card stack" id="txForm" novalidate>
-        <h2>Catat transaksi</h2>
+        <h2 id="txTitle">Catat transaksi</h2>
         <div class="seg" role="radiogroup" aria-label="Jenis transaksi">
           <label><input type="radio" name="ttype" value="out" checked><span class="out">Keluar</span></label>
           <label><input type="radio" name="ttype" value="in"><span class="in">Masuk</span></label>
@@ -270,8 +270,25 @@ img{max-width:100%}
           <label class="f" style="width:150px">Tanggal<input type="date" id="tDate"></label>
         </div>
         <p class="err" id="txErr" role="alert"></p>
-        <button class="btn primary block" type="submit">Simpan</button>
+        <div class="row"><button class="btn primary grow" type="submit" id="txSave">Simpan</button><button class="btn" type="button" id="txCancel" hidden>Batal</button></div>
       </form>
+      <details class="card" id="catMgr">
+        <summary>Kelola kategori</summary>
+        <div style="margin-top:14px;display:flex;flex-direction:column;gap:12px">
+          <div class="seg" role="radiogroup" aria-label="Jenis kategori">
+            <label><input type="radio" name="ctype" value="out" checked><span class="out">Pengeluaran</span></label>
+            <label><input type="radio" name="ctype" value="in"><span class="in">Pemasukan</span></label>
+          </div>
+          <div id="catList" class="list"></div>
+          <form id="catForm" novalidate style="display:flex;flex-direction:column;gap:12px">
+            <p class="small muted" id="catFormTitle" style="font-weight:600">Kategori baru</p>
+            <label class="f">Nama kategori<input type="text" id="cName" maxlength="24" placeholder="mis. Pulsa" autocomplete="off"></label>
+            <div><p class="small muted" style="font-weight:600;margin-bottom:8px">Warna</p><div class="chips" id="cColors"></div></div>
+            <p class="err" id="catErr" role="alert"></p>
+            <div class="row"><button class="btn primary grow" type="submit" id="catSave">Tambah kategori</button><button class="btn" type="button" id="catCancel" hidden>Batal</button></div>
+          </form>
+        </div>
+      </details>
       <div class="monthbar"><button data-act="mprev" aria-label="Bulan sebelumnya">&#8249;</button><h2 class="mlabel"></h2><button data-act="mnext" aria-label="Bulan berikutnya">&#8250;</button></div>
       <div id="txList" class="stack"></div>
     </section>
@@ -441,7 +458,24 @@ var fmtInput=function(s){var n=parseAmt(s);return n?n.toLocaleString('id-ID'):''
 
 var EXP=[['makan','Makan',1],['minum','Minum',2],['transport','Transport',3],['charity','Charity',4],['belanja','Belanja',5],['tagihan','Tagihan',6],['kesehatan','Kesehatan',7],['hiburan','Hiburan',8],['lain','Lainnya',9]];
 var INC=[['gaji','Gaji',1],['bonus','Bonus',4],['usaha','Usaha',2],['masuklain','Lainnya',9]];
+var DEF_EXP=EXP.slice(),DEF_INC=INC.slice();
+var COLN=['Oranye','Biru','Ungu','Kuning','Hijau','Merah muda','Abu biru','Zaitun','Cokelat'];
+var FALL={out:'lain',in:'masuklain'};
 var catMap={};EXP.concat(INC).forEach(function(c){catMap[c[0]]=c});
+function cleanCats(arr,def){
+  var out=[],seen={};
+  if(Array.isArray(arr))arr.forEach(function(c){
+    if(!c||typeof c.id!=='string'||!/^[a-z0-9_]{1,24}$/.test(c.id)||seen[c.id])return;
+    var n=String(c.name||'').trim().slice(0,24),k=Math.round(Number(c.c));if(!n)return;
+    if(!(k>=1&&k<=9))k=9;seen[c.id]=1;out.push([c.id,n,k]);
+  });
+  return out.length?out:def.slice();
+}
+function applyCats(){
+  var c=DATA().cats||{};
+  EXP=cleanCats(c.exp,DEF_EXP);INC=cleanCats(c.inc,DEF_INC);
+  catMap={};EXP.concat(INC).forEach(function(x){catMap[x[0]]=x});
+}
 var catName=function(id){return (catMap[id]||[0,'Lainnya'])[1]};
 var catColor=function(id){return 'var(--c'+((catMap[id]||[0,0,9])[2])+')'};
 var REMT=[['obat','Obat'],['meeting','Meeting'],['bayar','Bayar tagihan'],['lain','Lainnya']];
@@ -451,7 +485,7 @@ var remTypeName=function(id){for(var i=0;i<REMT.length;i++)if(REMT[i][0]===id)re
 var LSK='dompet-harian-v1';
 var D={}, loaded=false, col=null, tab='ringkasan', now=new Date();
 var ym={y:now.getFullYear(),m:now.getMonth()};
-var selCat='makan', selRemType='obat', editNote=null, chain=Promise.resolve(), demoCache=null;
+var selCat='makan', selRemType='obat', editNote=null, editTx=null, chain=Promise.resolve(), demoCache=null;
 
 function loadLocal(){try{return JSON.parse(localStorage.getItem(LSK)||'{}')||{}}catch(e){return {}}}
 function saveLocal(){try{localStorage.setItem(LSK,JSON.stringify(D))}catch(e){}}
@@ -628,7 +662,7 @@ function renderTx(){
   tx.forEach(function(t){if(!map[t.date]){map[t.date]={date:t.date,items:[],out:0};groups.push(map[t.date])}map[t.date].items.push(t);if(t.type==='out')map[t.date].out+=t.amt});
   $('#txList').innerHTML=groups.map(function(g){
     return '<div class="group"><h3><span>'+fmtLong(parseKey(g.date))+'</span><span class="num">'+(g.out?'Keluar '+rp(g.out):'')+'</span></h3><div class="list">'+g.items.map(function(t){
-      return '<div class="item"><i class="dot" style="background:'+catColor(t.cat)+'"></i><div class="grow"><p class="t">'+esc(t.note||catName(t.cat))+'</p><p class="s">'+esc(catName(t.cat))+'</p></div><span class="a num '+t.type+'">'+(t.type==='in'?'+':'-')+rp(t.amt)+'</span><button class="ghost danger" type="button" data-act="txdel" data-id="'+t.id+'" aria-label="Hapus transaksi">Hapus</button></div>';
+      return '<div class="item"><i class="dot" style="background:'+catColor(t.cat)+'"></i><div class="grow"><p class="t">'+esc(t.note||catName(t.cat))+'</p><p class="s">'+esc(catName(t.cat))+'</p></div><span class="a num '+t.type+'">'+(t.type==='in'?'+':'-')+rp(t.amt)+'</span><button class="ghost" type="button" data-act="txedit" data-id="'+t.id+'" aria-label="Ubah transaksi">Ubah</button><button class="ghost danger" type="button" data-act="txdel" data-id="'+t.id+'" aria-label="Hapus transaksi">Hapus</button></div>';
     }).join('')+'</div></div>';
   }).join('');
 }
@@ -674,6 +708,20 @@ function renderCats(){
   if(!arr.some(function(c){return c[0]===selCat}))selCat=arr[0][0];
   $('#catChips').innerHTML=arr.map(function(c){return '<label class="chip"><input type="radio" name="tcat" value="'+c[0]+'"'+(c[0]===selCat?' checked':'')+'><span><i class="dot" style="background:var(--c'+c[2]+')"></i>'+c[1]+'</span></label>'}).join('');
 }
+var ctype=function(){return document.querySelector('input[name=ctype]:checked').value};
+var editCat=null,selColor=1;
+function renderCatMgr(){
+  var t=ctype(),arr=t==='in'?INC:EXP,cnt={};
+  list('tx').forEach(function(x){if(x.type===t)cnt[x.cat]=(cnt[x.cat]||0)+1});
+  $('#catList').innerHTML=arr.map(function(c){
+    var n=cnt[c[0]]||0;
+    return '<div class="item"><i class="dot" style="background:var(--c'+c[2]+')"></i><div class="grow"><p class="t">'+esc(c[1])+'</p><p class="s">'+n+' transaksi</p></div><button class="ghost" type="button" data-act="catedit" data-id="'+c[0]+'">Ubah</button>'+(c[0]===FALL[t]?'':'<button class="ghost danger" type="button" data-act="catdel" data-id="'+c[0]+'">Hapus</button>')+'</div>';
+  }).join('');
+  $('#cColors').innerHTML=COLN.map(function(n,i){return '<label class="chip"><input type="radio" name="ccolor" value="'+(i+1)+'"'+(i+1===selColor?' checked':'')+' aria-label="'+n+'"><span><i class="dot" style="background:var(--c'+(i+1)+')"></i>'+n+'</span></label>'}).join('');
+}
+function resetCat(){editCat=null;selColor=1;$('#cName').value='';$('#catErr').textContent='';$('#catFormTitle').textContent='Kategori baru';$('#catSave').textContent='Tambah kategori';$('#catCancel').hidden=true;renderCatMgr()}
+function catsDoc(){var d=DATA().cats||{};return {exp:EXP.map(function(c){return {id:c[0],name:c[1],c:c[2]}}),inc:INC.map(function(c){return {id:c[0],name:c[1],c:c[2]}})}}
+function resetTx(){editTx=null;$('#txTitle').textContent='Catat transaksi';$('#txSave').textContent='Simpan';$('#txCancel').hidden=true;$('#tAmt').value='';$('#tNote').value='';$('#txErr').textContent=''}
 function renderRemTypes(){
   $('#remTypes').innerHTML=REMT.map(function(t){return '<label class="chip"><input type="radio" name="rtype" value="'+t[0]+'"'+(t[0]===selRemType?' checked':'')+'><span>'+t[1]+'</span></label>'}).join('');
 }
@@ -683,12 +731,12 @@ function renderSettings(){
   if(document.activeElement!==b)b.value=st.budget?Number(st.budget).toLocaleString('id-ID'):'';
 }
 function renderAll(){
-  var g=remGroups();
+  applyCats();var g=remGroups();
   $('#today').textContent=fmtLong(new Date())+' '+new Date().getFullYear();
   $$('.mlabel').forEach(function(e){e.textContent=MONTHS[ym.m]+' '+ym.y});
   renderNav(g.late.length+g.today.length);renderBanners(g);
   if(!loaded){$('#ringkasBody').innerHTML='<div class="empty">Memuat data Anda...</div>';return}
-  renderRingkas(g);renderTx();renderRem(g);renderNotes();renderWish();renderSettings();renderAcct();renderProfile();renderGate();renderGcal();
+  renderRingkas(g);renderTx();renderRem(g);renderNotes();renderWish();renderSettings();renderCats();renderCatMgr();renderAcct();renderProfile();renderGate();renderGcal();
 }
 function showTab(t,keep){
   if(!NAV.some(function(n){return n[0]===t}))t='ringkasan';
@@ -705,7 +753,18 @@ document.addEventListener('click',function(e){
     case 'mprev':ym.m--;if(ym.m<0){ym.m=11;ym.y--}renderAll();break;
     case 'mnext':ym.m++;if(ym.m>11){ym.m=0;ym.y++}renderAll();break;
     case 'demooff':ensureSettings();renderAll();toast('Siap. Mulai catat dari yang pertama.');break;
-    case 'txdel':if(demoGuard())return;x=remove(id);toast('Transaksi dihapus',{label:'Urungkan',fn:function(){put(x.kind,x,id)}});break;
+    case 'txedit':{var t=DATA()[id];if(!t)return;if(demoGuard())return;editTx=id;
+      document.querySelector('input[name=ttype][value='+t.type+']').checked=true;selCat=t.cat;renderCats();
+      $('#tAmt').value=fmtInput(String(t.amt));$('#tNote').value=t.note||'';$('#tDate').value=t.date;
+      $('#txTitle').textContent='Ubah transaksi';$('#txSave').textContent='Simpan perubahan';$('#txCancel').hidden=false;$('#txErr').textContent='';window.scrollTo(0,0);break}
+    case 'catedit':{var c=catMap[id];if(!c||demoGuard())return;editCat=id;selColor=c[2];$('#cName').value=c[1];$('#catFormTitle').textContent='Ubah kategori';$('#catSave').textContent='Simpan perubahan';$('#catCancel').hidden=false;$('#catErr').textContent='';renderCatMgr();$('#cName').focus();break}
+    case 'catdel':{var ct=ctype(),cc=catMap[id];if(!cc||id===FALL[ct]||demoGuard())return;
+      var aff=list('tx').filter(function(z){return z.type===ct&&z.cat===id});
+      if(!window.confirm('Hapus kategori "'+cc[1]+'"?'+(aff.length?' '+aff.length+' transaksi akan dipindah ke "'+catName(FALL[ct])+'".':'')))return;
+      aff.forEach(function(z){patch(z.id,{cat:FALL[ct]})});
+      var cd=catsDoc();cd[ct==='in'?'inc':'exp']=cd[ct==='in'?'inc':'exp'].filter(function(z){return z.id!==id});
+      if(editCat===id)editCat=null;put('cats',cd,'cats');resetCat();toast('Kategori dihapus');break}
+    case 'txdel':if(demoGuard())return;if(editTx===id)resetTx();x=remove(id);toast('Transaksi dihapus',{label:'Urungkan',fn:function(){put(x.kind,x,id)}});break;
     case 'remdone':{if(demoGuard())return;var r=D[id];if(!r)return;var due=nextDue(r);
       if(!r.repeat||r.repeat==='none')patch(id,{done:true});else patch(id,{lastDone:dkey(due)});toast('Pengingat selesai');break}
     case 'remundo':if(demoGuard())return;patch(id,{done:false,lastDone:''});break;
@@ -732,6 +791,8 @@ document.addEventListener('change',function(e){
   if(e.target.name==='ttype')renderCats();
   if(e.target.name==='tcat')selCat=e.target.value;
   if(e.target.name==='rtype')selRemType=e.target.value;
+  if(e.target.name==='ctype')resetCat();
+  if(e.target.name==='ccolor')selColor=+e.target.value;
 });
 $('#tAmt').addEventListener('input',function(e){e.target.value=fmtInput(e.target.value)});
 $('#wCost').addEventListener('input',function(e){e.target.value=fmtInput(e.target.value)});
@@ -744,10 +805,25 @@ $('#txForm').addEventListener('submit',function(e){
   if(!amt){err.textContent='Isi jumlah lebih dari nol.';$('#tAmt').focus();return}
   err.textContent='';
   var type=document.querySelector('input[name=ttype]:checked').value,date=$('#tDate').value||dkey(new Date());
-  put('tx',{type:type,cat:selCat,amt:amt,note:$('#tNote').value.trim(),date:date,ts:Date.now()});
+  var wasEdit=editTx;
+  if(wasEdit){if(demoGuard())return;patch(wasEdit,{type:type,cat:selCat,amt:amt,note:$('#tNote').value.trim(),date:date});resetTx()}
+  else put('tx',{type:type,cat:selCat,amt:amt,note:$('#tNote').value.trim(),date:date,ts:Date.now()});
   var d=parseKey(date);ym={y:d.getFullYear(),m:d.getMonth()};
   $('#tAmt').value='';$('#tNote').value='';renderAll();
-  toast((type==='in'?'Pemasukan ':'Pengeluaran ')+rp(amt)+' tersimpan');
+  toast(wasEdit?'Transaksi diperbarui':(type==='in'?'Pemasukan ':'Pengeluaran ')+rp(amt)+' tersimpan');
+});
+$('#txCancel').addEventListener('click',resetTx);
+$('#catCancel').addEventListener('click',resetCat);
+$('#catForm').addEventListener('submit',function(e){
+  e.preventDefault();if(demoGuard())return;
+  var t=ctype(),n=$('#cName').value.trim(),err=$('#catErr');
+  if(!n){err.textContent='Tulis nama kategori.';$('#cName').focus();return}
+  var arr=t==='in'?INC:EXP;
+  if(arr.some(function(c){return c[0]!==editCat&&c[1].toLowerCase()===n.toLowerCase()})){err.textContent='Nama itu sudah dipakai.';return}
+  var cd=catsDoc(),k=t==='in'?'inc':'exp',was=editCat;
+  if(was)cd[k]=cd[k].map(function(c){return c.id===was?{id:c.id,name:n,c:selColor}:c});
+  else cd[k].push({id:'c'+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36),name:n,c:selColor});
+  put('cats',cd,'cats');resetCat();toast(was?'Kategori diperbarui':'Kategori ditambahkan');
 });
 function defaultAt(){var d=new Date();d.setHours(d.getHours()+1,0,0,0);return dkey(d)+'T'+pad(d.getHours())+':00'}
 $('#remForm').addEventListener('submit',function(e){
@@ -1125,7 +1201,7 @@ $('#restoreFile').addEventListener('change',function(e){
     try{
       var j=JSON.parse(rd.result);
       if(!j||j.app!=='dompet-harian'||!j.items||typeof j.items!=='object')throw 0;
-      var ok={tx:1,rem:1,note:1,wish:1,set:1,prof:1},n=0;
+      var ok={tx:1,rem:1,note:1,wish:1,set:1,prof:1,cats:1},n=0;
       Object.keys(j.items).forEach(function(id){
         var it=j.items[id];
         if(!it||typeof it!=='object'||!ok[it.kind]||!/^[A-Za-z0-9_-]{1,64}$/.test(id))return;
