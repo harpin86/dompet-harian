@@ -220,6 +220,10 @@ input[type=email],input[type=password]{width:100%;min-width:0;background:var(--b
 .info{color:var(--accent);font-size:13px;font-weight:600;margin:0}
 .info:empty{display:none}
 input[readonly]{color:var(--muted)}
+.ico{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none}
+.ico svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ico.out{background:var(--bad-bg);color:var(--out)}
+.ico.rem{background:var(--ok-bg);color:var(--accent)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:40;max-width:min(92vw,460px);
   background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;display:flex;gap:12px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25)}
 .toast button{background:none;border:0;color:var(--accent);font-weight:800;padding:0;filter:brightness(1.35)}
@@ -243,6 +247,7 @@ img{max-width:100%}
 
     <!-- RINGKASAN -->
     <section class="view" id="v-ringkasan" hidden>
+      <div id="todayBox"></div>
       <div class="monthbar"><button data-act="mprev" aria-label="Bulan sebelumnya">&#8249;</button><h2 class="mlabel"></h2><button data-act="mnext" aria-label="Bulan berikutnya">&#8250;</button></div>
       <div id="ringkasBody" class="stack"></div>
 
@@ -291,11 +296,6 @@ img{max-width:100%}
         <h2>Google Kalender</h2>
         <div class="stack" id="gcal"></div>
       </section>
-      <div class="card stack">
-        <h2>Kalender HP</h2>
-        <p class="sub">Aplikasi web tidak bisa membaca atau mengubah kalender HP secara langsung. Sebagai gantinya, kirim pengingat ke kalender dengan tombol di bawah. Notifikasi kalender akan berbunyi walau aplikasi ini tertutup. Perubahan di sini tidak ikut berubah di kalender, jadi kirim ulang bila ada yang diganti.</p>
-        <button class="btn block" type="button" data-act="icsall">Tambah semua pengingat aktif ke kalender</button>
-      </div>
     </section>
 
     <!-- CATATAN -->
@@ -585,8 +585,17 @@ function renderRingkas(g){
   h+='</section>';
 
   var tdl=g.late.concat(g.today).slice(0,4);
-  var tk=dkey(new Date()),spentToday=0;list('tx').forEach(function(t){if(t.type==='out'&&t.date===tk)spentToday+=t.amt});
-  h+='<section class="card stack"><div class="row between"><h2>Hari ini</h2><span class="sub num">Keluar '+rp(spentToday)+'</span></div>';
+  var ICO_WALLET='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/><circle cx="16.5" cy="14.5" r="1"/></svg>';
+  var ICO_BELL='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg>';
+  var tk=dkey(new Date()),spentToday=0,tcat={},todayTx=list('tx').filter(function(t){return t.type==='out'&&t.date===tk});
+  todayTx.forEach(function(t){spentToday+=t.amt;tcat[t.cat]=(tcat[t.cat]||0)+t.amt});
+  var tcs=Object.keys(tcat).sort(function(a,b){return tcat[b]-tcat[a]});
+  $('#todayBox').innerHTML='<section class="card stack" role="button" tabindex="0" data-act="tab" data-id="dompet" aria-label="Buka menu Dompet" style="cursor:pointer">'+
+    '<div class="row"><span class="ico out">'+ICO_WALLET+'</span><div class="grow"><h2>Pengeluaran hari ini</h2><p class="sub">'+fmtLong(new Date())+'</p></div></div>'+
+    '<p class="num" style="font-family:var(--f-display);font-size:30px;font-weight:700;letter-spacing:-.02em;line-height:1.1;overflow-wrap:anywhere">'+rp(spentToday)+'</p>'+
+    (tcs.length?'<div class="chips">'+tcs.slice(0,4).map(function(c){return '<span class="tag" style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><i class="dot" style="background:'+catColor(c)+'"></i>'+esc(catName(c))+' '+rp(tcat[c])+'</span>'}).join('')+'</div><p class="small muted">'+todayTx.length+' transaksi</p>':'<p class="small muted">Belum ada pengeluaran hari ini.</p>')+
+    '</section>';
+  h+='<section class="card stack"><div class="row"><span class="ico rem">'+ICO_BELL+'</span><div class="grow"><h2>Pengingat hari ini</h2></div><span class="sub num">'+((g.late.length+g.today.length)?(g.late.length+g.today.length)+' menunggu':'')+'</span></div>';
   if(tdl.length){
     h+='<div class="list-gap">'+tdl.map(function(r){
       return '<div class="row between"><div class="grow"><p style="font-weight:600;overflow-wrap:anywhere">'+esc(r.title)+'</p><p class="small '+(r.due<new Date()?'':'muted')+'" style="'+(r.due<new Date()?'color:var(--bad)':'')+'">'+dueLabel(r.due)+'</p></div><button class="btn sm primary" type="button" data-act="remdone" data-id="'+r.id+'">Selesai</button></div>';
@@ -629,7 +638,7 @@ function remCard(r,cls){
   var rep=r.repeat==='daily'?'<span class="tag">Setiap hari</span>':(r.repeat==='weekly'?'<span class="tag">Setiap minggu</span>':'');
   var isDone=!r.due;
   return '<article class="rem '+cls+(isDone?' isdone':'')+'"><div><p class="rem-time">'+(isDone?'Selesai':dueLabel(r.due).toUpperCase())+'</p><h3>'+esc(r.title)+'</h3><div class="tags"><span class="tag '+esc(r.type)+'">'+esc(remTypeName(r.type))+'</span>'+rep+'</div></div><div class="acts">'+
-    (isDone?'<button class="btn sm" type="button" data-act="remundo" data-id="'+r.id+'">Batalkan selesai</button>':'<button class="btn sm primary" type="button" data-act="remdone" data-id="'+r.id+'">Selesai</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(waLink(msg))+'">WhatsApp</a><button class="btn sm" type="button" data-act="remics" data-id="'+r.id+'">Kalender</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(gcalUrl(r))+'">Google</a>')+
+    (isDone?'<button class="btn sm" type="button" data-act="remundo" data-id="'+r.id+'">Batalkan selesai</button>':'<button class="btn sm primary" type="button" data-act="remdone" data-id="'+r.id+'">Selesai</button><a class="btn sm" target="_blank" rel="noopener" href="'+esc(waLink(msg))+'">WhatsApp</a><a class="btn sm" target="_blank" rel="noopener" href="'+esc(gcalUrl(r))+'">Google</a>')+
     '<button class="ghost danger" type="button" data-act="remdel" data-id="'+r.id+'">Hapus</button></div></article>';
 }
 function renderRem(g){
@@ -704,8 +713,6 @@ document.addEventListener('click',function(e){
     case 'noteedit':{var n=DATA()[id];if(!n)return;if(demoGuard())return;editNote=id;$('#nTitle').value=n.title||'';$('#nBody').value=n.body||'';$('#nPin').checked=!!n.pin;$('#noteFormTitle').textContent='Ubah catatan';$('#noteSave').textContent='Simpan perubahan';$('#noteCancel').hidden=false;$('#nBody').focus();window.scrollTo(0,0);break}
     case 'notepin':if(demoGuard())return;patch(id,{pin:!D[id].pin});break;
     case 'notedel':if(demoGuard())return;x=remove(id);if(editNote===id)resetNote();toast('Catatan dihapus',{label:'Urungkan',fn:function(){put(x.kind,x,id)}});break;
-    case 'remics':{if(demoGuard())return;var rr=D[id];if(!rr)return;rr=Object.assign({id:id},rr);saveIcs('pengingat.ics',icsFile([rr]));break}
-    case 'icsall':{if(demoGuard())return;var act=list('rem').filter(function(q){return q.repeat==='daily'||q.repeat==='weekly'||!q.done});if(!act.length){toast('Belum ada pengingat aktif.');return}saveIcs('pengingat-dompet-harian.ics',icsFile(act));break}
     case 'gconnect':gConnect();break;
     case 'gsync':gSyncAll(true);break;
     case 'gdisc':gDisconnect();break;
@@ -806,29 +813,8 @@ $('#sndBtn').addEventListener('click',function(){setSound(!soundOn)});
 $('#sSound').addEventListener('change',function(e){setSound(e.target.checked)});
 
 /* ---------- kalender ---------- */
-function icsEsc(s){return String(s).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n')}
-function icsFold(l){var o=[];while(l.length>72){o.push(l.slice(0,72));l=' '+l.slice(72)}o.push(l);return o.join('\r\n')}
 function icsStamp(d){return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'T'+pad(d.getHours())+pad(d.getMinutes())+'00'}
-function utcStamp(d){return d.toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'')}
 function remDur(r){return r.type==='meeting'?60:(r.type==='obat'?5:15)}
-function icsEvent(r){
-  var s=new Date(r.at);if(isNaN(s))return '';
-  var e=new Date(s.getTime()+remDur(r)*60000);
-  var L=['BEGIN:VEVENT','UID:'+r.id+'@dompet-harian','DTSTAMP:'+utcStamp(new Date()),'DTSTART:'+icsStamp(s),'DTEND:'+icsStamp(e),'SUMMARY:'+icsEsc(r.title),'DESCRIPTION:'+icsEsc(remTypeName(r.type)+' dari Dompet Harian')];
-  if(r.repeat==='daily')L.push('RRULE:FREQ=DAILY');else if(r.repeat==='weekly')L.push('RRULE:FREQ=WEEKLY');
-  L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(r.title),'TRIGGER:'+(r.type==='meeting'?'-PT15M':'PT0S'),'END:VALARM','END:VEVENT');
-  return L.map(icsFold).join('\r\n');
-}
-function icsFile(rs){
-  var ev=rs.map(icsEvent).filter(Boolean);
-  return 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Dompet Harian//ID\r\nCALSCALE:GREGORIAN\r\n'+ev.join('\r\n')+'\r\nEND:VCALENDAR\r\n';
-}
-function saveIcs(name,text){
-  var blob=new Blob([text],{type:'text/calendar;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
-  a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
-  setTimeout(function(){URL.revokeObjectURL(url)},4000);
-  toast('Berkas kalender dibuat. Buka berkasnya untuk menambahkan ke kalender.');
-}
 function gcalUrl(r){
   var s=new Date(r.at);if(isNaN(s))return '#';
   var e=new Date(s.getTime()+remDur(r)*60000);
